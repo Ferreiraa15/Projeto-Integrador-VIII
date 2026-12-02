@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Monitoramento de Temperatura ESP32</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: relatório técnico de projeto integrador
+   IDEA folha de dados (datasheet) de um módulo eletrônico
+   PICTURE gráfico da histerese: temperatura subindo e descendo entre 26 e 28 °C, faixas onde o cooler liga
+   COLOUR branco, tinta grafite, azul frio #1460c8 (cooler), laranja quente #e0531f (calor)
+   TYPE IBM Plex Sans + IBM Plex Mono
+   LAYOUT título no topo, gráfico em largura total; abaixo seções em duas colunas; no celular tudo empilha */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1317);--ink:light-dark(#161a1f,#e8ecf0);--mute:light-dark(#5b6570,#9aa5b1);--rule:light-dark(#dde2e7,#28313a);--panel:light-dark(#f4f6f8,#161c22);--cold:light-dark(#1460c8,#5b9cf5);--hot:light-dark(#e0531f,#ff7a45);--coldbg:light-dark(#e3eefc,#14263d)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+header.band{padding-bottom:16px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;font-weight:700;max-width:18ch}
+.lede{font-size:18px;max-width:64ch;margin:0 0 14px;color:var(--ink)}
+.team{color:var(--mute);margin:0;font-size:15px}
+.team b{color:var(--ink);font-weight:600}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:24px}
+.figs div{background:var(--bg);padding:12px 14px}
+.figs b{display:block;font-size:26px;line-height:1.1;font-weight:600;white-space:nowrap}
+.figs span{font-size:14px;color:var(--mute)}
+.hot{color:var(--hot)}.cold{color:var(--cold)}
+.fig{position:relative;height:clamp(300px,38vw,420px);margin-top:8px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px "IBM Plex Sans",sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.cap{font-size:14px;color:var(--mute);margin:8px 0 0;max-width:70ch}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0 0 14px}
+h3{font-size:18px;margin:22px 0 8px}
+section{border-top:1px solid var(--rule)}
+.two{display:grid;gap:clamp(20px,4vw,56px);grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+p{margin:0 0 12px;max-width:68ch}
+ul,ol{margin:0 0 12px;padding-left:22px}
+li{margin:3px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:4px 0 12px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+code{font:14px "IBM Plex Mono",ui-monospace,monospace;background:var(--panel);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--rule);padding:12px 14px;overflow-x:auto;margin:0 0 12px;border-radius:4px}
+pre code{background:none;padding:0}
+.note{border-left:3px solid var(--hot);background:var(--panel);padding:10px 14px;margin:0 0 12px;font-size:15px;max-width:68ch}
+.note.info{border-color:var(--cold)}
+.diagram{background:#fff;border:1px solid var(--rule);padding:10px;border-radius:4px;overflow-x:auto}
+.diagram img{display:block;width:100%;min-width:760px;height:auto}
+.steps li{margin-bottom:8px}
+.route{font-family:"IBM Plex Mono",monospace;font-size:14px}
+.trouble{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}
+.trouble div{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:14px 16px}
+.trouble h3{margin:0 0 6px;font-size:16px}
+.trouble ul{font-size:15px;margin:0}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Monitoramento de temperatura com ESP32</h1>
+  <p class="lede">Sistema que mede a temperatura com um sensor DS18B20, mostra o valor num LCD e numa página web, e liga um cooler por relé automaticamente, com histerese para o relé não ficar oscilando.</p>
+  <p class="team">Projeto Integrador VIII · <b>Gabriel Yoshino</b>, <b>João Tiodoro</b> e <b>Nicolas Ferreira</b></p>
+  <div class="figs">
+   <div><b class="hot">&gt; 28 °C</b><span>liga o cooler</span></div>
+   <div><b class="cold">&lt; 26 °C</b><span>desliga o cooler</span></div>
+   <div><b>2 s</b><span>intervalo de leitura</span></div>
+   <div><b>GPIO 23 · 26</b><span>sensor · relé</span></div>
+   <div><b>Porta 80</b><span>servidor HTTP</span></div>
+  </div>
+ </div>
+</header>
+
+<div class="band" style="padding-top:8px">
+ <div class="wrap">
+  <h2>O cooler só muda de estado ao cruzar a faixa de 26 a 28 °C</h2>
+  <div class="fig" id="hist"></div>
+  <p class="cap">Simulação ilustrativa do controle ON-OFF com histerese. Nas faixas azuis o relé está acionado. Entre os dois limites o sistema conserva o estado anterior.</p>
+ </div>
+</div>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Diagrama de blocos do sistema em malha fechada</h2>
+  <div class="diagram"><img src="Diagrama de Blocos.png" alt="Diagrama de blocos: sinal de referência, somador, controlador ESP32 ON-OFF, atuador (relé e cooler), planta (ambiente) e elemento de medição DS18B20 na realimentação"></div>
+  <p class="cap">Referência r(t) com limites 28/26 °C → controlador ESP32 (lógica ON-OFF) → atuador (relé + cooler) → ambiente. O DS18B20 mede a saída a cada 2 s e fecha a malha de realimentação.</p>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap two">
+  <div>
+   <h2>Funcionalidades</h2>
+   <ul>
+    <li>Monitoramento de temperatura com o sensor DS18B20.</li>
+    <li>Exibição da temperatura e do estado do cooler no display LCD.</li>
+    <li>Interface web para monitoramento remoto.</li>
+    <li>Conversão de temperatura entre Celsius e Fahrenheit.</li>
+    <li>Controle automático do cooler com histerese.</li>
+    <li>Conectividade Wi-Fi e servidor HTTP.</li>
+    <li>Identificação de falhas de leitura do sensor.</li>
+   </ul>
+   <h2 style="margin-top:28px">Funcionamento em cinco etapas</h2>
+   <ol class="steps">
+    <li><b>Inicialização:</b> o ESP32 configura o relé, inicializa o LCD e prepara o sensor.</li>
+    <li><b>Leitura:</b> o DS18B20 mede a temperatura a cada dois segundos.</li>
+    <li><b>Controle:</b> a temperatura é comparada com os limites configurados.</li>
+    <li><b>Atualização:</b> o LCD mostra a temperatura e o estado do cooler.</li>
+    <li><b>Monitoramento remoto:</b> a página web consulta os dados do servidor HTTP.</li>
+   </ol>
+  </div>
+  <div>
+   <h2>Componentes</h2>
+   <div class="scroll"><table>
+    <tr><th>Componente</th><th>Função</th></tr>
+    <tr><td>ESP32</td><td>Processamento e conexão Wi-Fi</td></tr>
+    <tr><td>DS18B20</td><td>Sensor digital de temperatura</td></tr>
+    <tr><td>LCD 16x2 I2C</td><td>Exibição local das informações</td></tr>
+    <tr><td>Módulo relé</td><td>Controle elétrico do cooler</td></tr>
+    <tr><td>Cooler</td><td>Refrigeração</td></tr>
+    <tr><td>Resistor 4,7 kΩ</td><td>Pull-up do DS18B20</td></tr>
+    <tr><td>Jumpers e protoboard</td><td>Conexões elétricas</td></tr>
+   </table></div>
+   <h3>Bibliotecas</h3>
+   <div class="scroll"><table>
+    <tr><th>Biblioteca</th><th>Finalidade</th></tr>
+    <tr><td><code>WiFi.h</code></td><td>Conexão Wi-Fi</td></tr>
+    <tr><td><code>WebServer.h</code></td><td>Servidor HTTP</td></tr>
+    <tr><td><code>OneWire.h</code></td><td>Comunicação com o DS18B20</td></tr>
+    <tr><td><code>DallasTemperature.h</code></td><td>Leitura do sensor</td></tr>
+    <tr><td><code>Wire.h</code></td><td>Comunicação I2C</td></tr>
+    <tr><td><code>LiquidCrystal_I2C.h</code></td><td>Controle do LCD</td></tr>
+    <tr><td><code>math.h</code></td><td>Validação de valores numéricos</td></tr>
+   </table></div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Esquema de ligações</h2>
+  <div class="two">
+   <div>
+    <h3>Sensor DS18B20</h3>
+    <div class="scroll"><table>
+     <tr><th>Pino</th><th>Conexão</th></tr>
+     <tr><td>VCC</td><td>3,3 V do ESP32</td></tr>
+     <tr><td>GND</td><td>GND do ESP32</td></tr>
+     <tr><td>DATA (DQ)</td><td>GPIO 23</td></tr>
+    </table></div>
+    <p class="note info">Use um resistor de pull-up de 4,7 kΩ entre DATA e 3,3 V.</p>
+    <h3>Display LCD 16x2 I2C</h3>
+    <div class="scroll"><table>
+     <tr><th>Pino</th><th>Conexão</th></tr>
+     <tr><td>SDA</td><td>GPIO 21</td></tr>
+     <tr><td>SCL</td><td>GPIO 22</td></tr>
+     <tr><td>VCC</td><td>Alimentação compatível com o módulo</td></tr>
+     <tr><td>GND</td><td>GND do ESP32</td></tr>
+    </table></div>
+    <p>Endereço I2C no código: <code>0x27</code> (alguns módulos usam <code>0x3F</code>).</p>
+    <p class="note">Verifique os níveis lógicos do adaptador I2C. Se houver pull-ups para 5 V, use um conversor de nível para proteger o ESP32.</p>
+   </div>
+   <div>
+    <h3>Módulo relé</h3>
+    <div class="scroll"><table>
+     <tr><th>Pino</th><th>Conexão</th></tr>
+     <tr><td>IN</td><td>GPIO 26 do ESP32</td></tr>
+     <tr><td>VCC</td><td>Alimentação compatível com o módulo</td></tr>
+     <tr><td>GND</td><td>GND comum</td></tr>
+    </table></div>
+    <p>O código considera um relé acionado em nível baixo (<i>active LOW</i>):</p>
+    <ul>
+     <li><b>LOW:</b> aciona o relé.</li>
+     <li><b>INPUT:</b> libera o pino (alta impedância) e o próprio módulo mantém o relé desligado.</li>
+    </ul>
+    <p>Isso evita mandar 3,3 V para um módulo de 5 V, que em alguns casos não desliga. Confirme que o seu módulo fica desligado com o pino em alta impedância.</p>
+    <h3>Cooler</h3>
+    <p>Ligado ao circuito de potência controlado pelo relé, respeitando tensão e corrente nominais.</p>
+    <p class="note"><b>Nunca conecte um cooler de potência diretamente a um GPIO do ESP32.</b></p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap two">
+  <div>
+   <h2>Controle com histerese</h2>
+   <p>Dois limites evitam que o relé fique ligando e desligando perto de um único valor de referência.</p>
+   <div class="scroll"><table>
+    <tr><th>Condição</th><th>Comportamento</th></tr>
+    <tr><td>Acima de 28 °C, cooler desligado</td><td class="hot">Liga o cooler</td></tr>
+    <tr><td>Abaixo de 26 °C, cooler ligado</td><td class="cold">Desliga o cooler</td></tr>
+    <tr><td>Entre os limites</td><td>Mantém o estado anterior</td></tr>
+   </table></div>
+<pre><code>constexpr float TEMP_LIGAR    = 28.0f;
+constexpr float TEMP_DESLIGAR = 26.0f;</code></pre>
+   <p class="note info">As comparações são estritas (<code>&gt;</code> e <code>&lt;</code>): exatamente 28 °C não liga o cooler, e exatamente 26 °C não o desliga.</p>
+  </div>
+  <div>
+   <h2>Interface web e API HTTP</h2>
+   <p>Conectado ao Wi-Fi, o ESP32 sobe um servidor HTTP na porta 80. A página é acessada pelo IP mostrado no Monitor Serial (ex.: <code>http://192.168.1.100</code>) e atualiza os valores a cada 2 s via JavaScript.</p>
+   <div class="scroll"><table>
+    <tr><th>Método</th><th>Rota</th><th>Retorno</th><th>Exemplo</th></tr>
+    <tr><td>GET</td><td class="route">/</td><td>Página HTML</td><td>—</td></tr>
+    <tr><td>GET</td><td class="route">/temperaturec</td><td>Temperatura em °C</td><td class="route">28.50</td></tr>
+    <tr><td>GET</td><td class="route">/temperaturef</td><td>Temperatura em °F</td><td class="route">83.30</td></tr>
+    <tr><td>GET</td><td class="route">/status</td><td>Estado do cooler</td><td class="route">LIGADO</td></tr>
+   </table></div>
+   <p>Se a leitura do sensor falhar, as rotas de temperatura retornam <code>--</code>, o LCD mostra “Falha no sensor” e o cooler é desligado por segurança.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap two">
+  <div>
+   <h2>Instalação e configuração</h2>
+   <p><b>Pré-requisitos:</b> placa ESP32, Arduino IDE com suporte ao ESP32, bibliotecas instaladas e componentes ligados conforme o esquema.</p>
+   <ol class="steps">
+    <li><b>Clone o repositório</b>
+<pre><code>git clone https://github.com/ferreiraa15/projeto-integrador-viii.git</code></pre></li>
+    <li><b>Instale as bibliotecas</b> no gerenciador da Arduino IDE: OneWire, DallasTemperature e LiquidCrystal I2C. <code>WiFi.h</code>, <code>WebServer.h</code> e <code>Wire.h</code> já vêm com o pacote do ESP32.</li>
+    <li><b>Configure a rede Wi-Fi</b> no início do código:
+<pre><code>const char* ssid = "NOME_DA_REDE";
+const char* password = "SENHA_DA_REDE";</code></pre></li>
+    <li><b>Envie o código:</b> conecte o ESP32, selecione a placa e a porta serial, compile e envie.</li>
+    <li><b>Acesse a interface:</b> abra o Monitor Serial a 115200 baud, aguarde o Wi-Fi, anote o IP e abra-o num navegador na mesma rede.</li>
+   </ol>
+  </div>
+  <div>
+   <h2>Segurança e limitações</h2>
+   <p>O código detecta falhas de leitura e desliga o cooler. Esse desligamento por software não substitui uma proteção térmica independente em aplicações críticas.</p>
+   <ul>
+    <li>O monitoramento web depende do Wi-Fi.</li>
+    <li>O servidor HTTP não tem autenticação.</li>
+    <li>A inicialização aguarda indefinidamente a conexão Wi-Fi.</li>
+    <li>O estado desligado do relé depende do circuito do módulo.</li>
+   </ul>
+   <h2 style="margin-top:28px">Melhorias futuras</h2>
+   <ul>
+    <li>Gráficos com histórico de temperatura.</li>
+    <li>Configuração dos limites pela interface web.</li>
+    <li>Reconexão automática ao Wi-Fi.</li>
+    <li>Armazenamento do histórico de medições.</li>
+    <li>Autenticação no painel e alertas de temperatura.</li>
+    <li>Integração com MQTT e plataformas IoT.</li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Solução de problemas</h2>
+  <div class="trouble">
+   <div><h3>LCD sem informações</h3><ul><li>Confira SDA e SCL.</li><li>Confirme o endereço I2C (0x27 ou 0x3F).</li><li>Verifique a alimentação e os níveis lógicos.</li></ul></div>
+   <div><h3>Falha de leitura do sensor</h3><ul><li>Confira as ligações do DS18B20.</li><li>Verifique o pull-up de 4,7 kΩ.</li><li>Confirme o GPIO 23 e veja o Monitor Serial.</li></ul></div>
+   <div><h3>Cooler não liga ou não desliga</h3><ul><li>Confira o relé no GPIO 26 e sua alimentação.</li><li>Confirme o acionamento em nível baixo.</li><li>Verifique os limites e teste a potência separadamente.</li></ul></div>
+   <div><h3>Página web não abre</h3><ul><li>Verifique se o ESP32 está no Wi-Fi.</li><li>Use o IP correto, na mesma rede.</li><li>Veja se a rede permite comunicação entre dispositivos.</li></ul></div>
+  </div>
+ </div>
+</section>
+
+<footer class="band" style="border-top:1px solid var(--rule)">
+ <div class="wrap">Projeto Integrador VIII · Monitoramento e controle automático de temperatura com ESP32 · Gabriel Yoshino, João Tiodoro e Nicolas Ferreira</div>
+</footer>
+
+<script>
+{
+const s=document.getElementById('hist');
+// simulação simples: aquece quando o cooler está desligado, esfria quando está ligado
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const N=180,data=[];let T=25.2,on=false;
+for(let i=0;i<N;i++){
+ if(!on&&T>28)on=true;else if(on&&T<26)on=false;
+ data.push({t:T,on});
+ T+=(on?-0.075:0.06)+(rnd()-.5)*0.07;
+}
+const draw=()=>{
+ const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+ const m={l:48,r:W<520?14:150,t:18,b:58};
+ const lo=24.5,hi=29.5,x=i=>m.l+i/(N-1)*(W-m.l-m.r),y=v=>m.t+(hi-v)/(hi-lo)*(H-m.t-m.b);
+ const css=getComputedStyle(document.documentElement);
+ let out='';
+ // faixas do cooler ligado
+ let st=null;
+ data.forEach((d,i)=>{if(d.on&&st===null)st=i;if((!d.on||i===N-1)&&st!==null){out+=`<rect x="${x(st)}" y="${m.t}" width="${x(i)-x(st)}" height="${H-m.t-m.b}" fill="var(--coldbg)"/>`;out+=`<rect x="${x(st)}" y="${H-m.b+12}" width="${x(i)-x(st)}" height="10" fill="var(--cold)"/>`;st=null}});
+ out+=`<rect x="${m.l}" y="${H-m.b+12}" width="${W-m.l-m.r}" height="10" fill="none" stroke="var(--rule)"/>`;
+ out+=`<text x="${m.l}" y="${H-m.b+40}" style="fill:var(--mute)">Relé (azul = cooler ligado)</text>`;
+ // grade
+ for(let v=25;v<=29;v++)out+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${m.l-8}" y="${y(v)+4}" text-anchor="end" style="fill:var(--mute)">${v}°</text>`;
+ // limites
+ out+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(28)}" y2="${y(28)}" stroke="var(--hot)" stroke-width="2" stroke-dasharray="6 4"/>`;
+ out+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(26)}" y2="${y(26)}" stroke="var(--cold)" stroke-width="2" stroke-dasharray="6 4"/>`;
+ if(W>=520){
+  out+=`<text x="${W-m.r+10}" y="${y(28)+4}" style="fill:var(--hot);font-weight:600">Liga &gt; 28 °C</text>`;
+  out+=`<text x="${W-m.r+10}" y="${y(26)+4}" style="fill:var(--cold);font-weight:600">Desliga &lt; 26 °C</text>`;
+  out+=`<text x="${W-m.r+10}" y="${y(27)+4}" style="fill:var(--mute)">Histerese</text>`;
+ }else{
+  out+=`<text x="${W-m.r}" y="${y(28)-6}" text-anchor="end" style="fill:var(--hot);font-weight:600">Liga &gt; 28 °C</text>`;
+  out+=`<text x="${W-m.r}" y="${y(26)+16}" text-anchor="end" style="fill:var(--cold);font-weight:600">Desliga &lt; 26 °C</text>`;
+ }
+ // curva
+ out+=`<path d="${data.map((d,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(d.t).toFixed(1)).join('')}" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/>`;
+ out+=`<text x="${m.l}" y="${H-6}" style="fill:var(--mute)">tempo →</text>`;
+ s.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperatura oscilando entre 26 e 28 graus, com o cooler ligando acima de 28 e desligando abaixo de 26">${out}</svg>`;
+};
+const ro=new ResizeObserver(draw);ro.observe(s);
+}
+</script>
+</body>
+</html>
